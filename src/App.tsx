@@ -33,7 +33,7 @@ const INITIAL_HUD: HudSnapshot = {
   stageIndex: 0,
   targetLetter: getStageLetter(1, 0),
   dinoCount: 2,
-  relocateSeconds: 10,
+  relocateSeconds: 20,
   inCaveName: null,
   quizQuestions: [],
   stars: 0,

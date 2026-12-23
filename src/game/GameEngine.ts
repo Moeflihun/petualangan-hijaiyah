@@ -220,7 +220,7 @@ export class GameEngine {
   private tickleTimer = 0;
   private wrongCooldown = 0;
   private wrongHintPulse = 0;
-  private relocateTimer = 10.0;
+  private relocateTimer = 20.0;
   private twigCooldown = 0;
   private shakeTimer = 0;
 
@@ -515,7 +515,7 @@ export class GameEngine {
     this.loadStage(lid, si, 'playing');
     const t = this.currentStageData.targetLetter;
     this.showToast(
-      `Cari ${t.displayGlyph} (${t.displayName})! Pindah tiap 10 detik!`,
+      `Cari ${t.displayGlyph} (${t.displayName})! Pindah tiap 20 detik!`,
       'hint',
       3.0,
     );
@@ -535,7 +535,7 @@ export class GameEngine {
     this.loadStage(levelId, stageIndex, 'playing');
     const t = this.currentStageData.targetLetter;
     this.showToast(
-      `Cari ${t.displayGlyph} (${t.displayName})! Pindah tiap 10 detik!`,
+      `Cari ${t.displayGlyph} (${t.displayName})! Pindah tiap 20 detik!`,
       'hint',
       2.8,
     );
@@ -626,7 +626,7 @@ export class GameEngine {
     this.isChased = false;
     this.tickleTimer = 0;
     this.boostEnergy = 1.0;
-    this.relocateTimer = 10.0;
+    this.relocateTimer = 20.0;
     this.sound.setChaseMode(false);
     this.toast = null;
     this.toastTimer = 0;
@@ -1133,7 +1133,7 @@ export class GameEngine {
     // Subtle sparkle puff at new spot
     this.spawnBurst(next.x, targetCoin.rig.baseY, next.z, 10, 0xfde047);
     this.sound.playGateAppear();
-    this.relocateTimer = 10.0;
+    this.relocateTimer = 20.0;
     this.showToast('Wush! Huruf berpindah tempat!', 'warn', 2.0);
     this.emitHud(true);
   }
