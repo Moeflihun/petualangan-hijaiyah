@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Fredoka', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-arabic: 'Amiri', 'Noto Naskh Arabic', 'Geeza Pro', 'Traditional Arabic', 'Tahoma', serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #7dd3fc;
+  font-family: var(--font-display);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  line-height: 1.1;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Portrait Warning Overlay (CSS media query auto-hides in landscape) */
+.portrait-warning {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 960px) {
+  .portrait-warning {
+    display: flex;
+  }
+}
+
+@keyframes phoneTilt {
+  0%,
+  18% {
+    transform: rotate(0deg);
+  }
+  50%,
+  72% {
+    transform: rotate(-90deg);
+  }
+  92%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes floatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    transform: scale(0.72) translateY(10px);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.06) translateY(-2px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes targetBounce {
+  0%,
+  100% {
+    transform: scale(1.12) translateY(0);
+  }
+  50% {
+    transform: scale(1.18) translateY(-4px);
+  }
+}
+
+@keyframes softShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.animate-phone-tilt {
+  animation: phoneTilt 2.4s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: floatGentle 2.8s ease-in-out infinite;
+}
+
+.animate-pop-in {
+  animation: popIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-target-bounce {
+  animation: targetBounce 1.25s ease-in-out infinite;
+}
+
+.animate-soft-shake {
+  animation: softShake 0.42s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-phone-tilt,
+  .animate-float-gentle,
+  .animate-target-bounce,
+  .animate-soft-shake {
+    animation: none;
+  }
+}
+
+/* Tactile toy button shading */
+.toy-btn {
+  box-shadow:
+    0 5px 0 rgba(0, 0, 0, 0.18),
+    0 8px 18px rgba(0, 0, 0, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease;
+}
+
+.toy-btn:active {
+  transform: translateY(3px) scale(0.97);
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.18),
+    0 4px 10px rgba(0, 0, 0, 0.14),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.toy-card {
+  box-shadow:
+    0 6px 0 rgba(20, 62, 42, 0.16),
+    0 12px 28px rgba(14, 58, 72, 0.18);
+}
+
+/* Respect mobile notches in landscape */
+.safe-pad {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-right: max(14px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(14px, env(safe-area-inset-left));
+}
