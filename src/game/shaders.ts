@@ -60,34 +60,34 @@ export function createSkyDomeMesh(uniforms: WorldShaderUniforms): THREE.Mesh {
         float rayleigh = sqrt(ePos);
         vec3 sky = mix(uSkyHorizon, uSkyZenith, rayleigh);
 
-        // Warm golden horizon haze belt near sea level
-        float horizonGlow = exp(-abs(elev) * 6.2);
-        vec3 warmBelt = vec3(1.0, 0.92, 0.76);
-        sky = mix(sky, warmBelt, horizonGlow * 0.44);
+        // Soft horizon haze belt near sea level
+        float horizonGlow = exp(-abs(elev) * 6.5);
+        vec3 warmBelt = vec3(0.88, 0.84, 0.74);
+        sky = mix(sky, warmBelt, horizonGlow * 0.22);
 
         if (elev < 0.0) {
-          vec3 seaMist = vec3(0.42, 0.80, 0.91);
-          sky = mix(warmBelt * 0.95, seaMist, clamp(-elev * 5.2, 0.0, 1.0));
+          vec3 seaMist = vec3(0.36, 0.68, 0.80);
+          sky = mix(warmBelt * 0.88, seaMist, clamp(-elev * 5.2, 0.0, 1.0));
         }
 
-        // Fast Mie halo & calibrated sun disc for subtle bloom without blowing out sky
+        // Gentle sun halo & disc without blinding glare
         float mu = max(dot(dir, sun), 0.0);
         float mu2 = mu * mu;
         float mu4 = mu2 * mu2;
-        float mieWide = mu4 * 0.22;
+        float mieWide = mu4 * 0.09;
         float mu8 = mu4 * mu4;
         float mu16 = mu8 * mu8;
-        float mieTight = mu16 * mu16 * 0.45;
+        float mieTight = mu16 * mu16 * 0.18;
         float sunDisc = smoothstep(0.9965, 0.9988, mu);
-        sky += vec3(1.0, 0.86, 0.56) * (mieWide + mieTight);
-        sky += vec3(1.18, 1.08, 0.84) * sunDisc;
+        sky += vec3(0.95, 0.82, 0.56) * (mieWide + mieTight);
+        sky += vec3(0.88, 0.82, 0.66) * sunDisc;
 
         // Subtle high-altitude cirrus veil
         if (elev > 0.1) {
           vec2 cuv = dir.xz / (elev + 0.28) * 1.8 + vec2(uTime * 0.008, uTime * 0.003);
           float streak = sin(cuv.x * 3.1 + cuv.y * 1.4) * sin(cuv.y * 4.2 + cuv.x * 1.1);
-          float veil = smoothstep(0.38, 0.9, streak) * smoothstep(0.1, 0.35, elev) * 0.13;
-          sky = mix(sky, vec3(0.96, 0.97, 0.95), veil);
+          float veil = smoothstep(0.38, 0.9, streak) * smoothstep(0.1, 0.35, elev) * 0.09;
+          sky = mix(sky, vec3(0.86, 0.88, 0.88), veil);
         }
 
         gl_FragColor = vec4(sky, 1.0);
@@ -167,13 +167,13 @@ export function createVolumetricCloudDome(uniforms: WorldShaderUniforms): THREE.
         float sa = max(dot(d, sunDir), 0.0);
         float sa2 = sa * sa;
         float sunAlign = sa2 * sa2;
-        vec3 shadowCol = vec3(0.73, 0.84, 0.94);
-        vec3 brightCol = vec3(0.96, 0.95, 0.91);
-        vec3 rimCol = vec3(0.98, 0.86, 0.62);
-        vec3 col = mix(shadowCol, brightCol, lit) + rimCol * sunAlign * 0.22 * (1.0 - lit * 0.3);
+        vec3 shadowCol = vec3(0.60, 0.72, 0.84);
+        vec3 brightCol = vec3(0.86, 0.87, 0.85);
+        vec3 rimCol = vec3(0.94, 0.84, 0.64);
+        vec3 col = mix(shadowCol, brightCol, lit) + rimCol * sunAlign * 0.1 * (1.0 - lit * 0.3);
 
         float horizonFade = smoothstep(0.06, 0.28, d.y);
-        float alpha = density * horizonFade * 0.84;
+        float alpha = density * horizonFade * 0.72;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -317,12 +317,12 @@ export function createWaterShaderMaterial(
         float nh4 = nh2 * nh2;
         float nh8 = nh4 * nh4;
         float nh16 = nh8 * nh8;
-        float spec = nh16 * nh16 * nh16 * nh16 * 1.1;
+        float spec = nh16 * nh16 * nh16 * nh16 * 0.42;
 
         // Animated underwater caustic shimmer
         float c1 = sin(xz.x * 1.35 + nA.x * 2.8 + uTime * 1.7);
         float c2 = cos(xz.y * 1.55 + nB.y * 2.6 - uTime * 1.9);
-        float caustics = smoothstep(0.42, 0.96, (c1 + c2) * 0.5) * 0.25;
+        float caustics = smoothstep(0.45, 0.96, (c1 + c2) * 0.5) * 0.13;
 
         // River detection & soft shoreline foam
         float rDist = abs(xz.x - riverCenterX(xz.y));
@@ -354,21 +354,21 @@ export function createWaterShaderMaterial(
         }
 
         // Fresnel blend: clearer near steep viewing angles / shorelines, richer mirror at grazing angles
-        float reflStrength = clamp(0.14 + fresnel * 0.72, 0.0, 0.78);
+        float reflStrength = clamp(0.12 + fresnel * 0.52, 0.0, 0.55);
         if (inIsland) {
           reflStrength *= (1.0 - shoreFoam * 0.65);
         }
         waterCol = mix(waterCol, reflCol, reflStrength);
-        waterCol += vec3(0.45, 0.92, 0.98) * caustics;
-        waterCol += vec3(1.0, 0.92, 0.68) * spec;
-        waterCol = mix(waterCol, vec3(0.92, 0.96, 0.98), clamp(shoreFoam, 0.0, 0.82));
+        waterCol += vec3(0.38, 0.80, 0.88) * caustics;
+        waterCol += vec3(0.95, 0.88, 0.68) * spec;
+        waterCol = mix(waterCol, vec3(0.84, 0.90, 0.92), clamp(shoreFoam, 0.0, 0.72));
 
         // Height-based + directional Mie volumetric horizon haze
         float fogDist = length(cameraPosition - vWorldPos);
         float sg = max(dot(-V, L), 0.0);
         float sg2 = sg * sg;
-        float sunGlow = sg2 * sg2 * 0.16;
-        vec3 hazeColor = mix(uFogColor, vec3(1.0, 0.91, 0.72), sunGlow);
+        float sunGlow = sg2 * sg2 * 0.08;
+        vec3 hazeColor = mix(uFogColor, vec3(0.92, 0.86, 0.72), sunGlow);
         float fogFactor = smoothstep(66.0, 215.0, fogDist);
         waterCol = mix(waterCol, hazeColor, fogFactor);
 
@@ -468,7 +468,7 @@ export function applyFoliageSssShader(
       float backLight = bl * bl * bl;
       float wr = 1.0 - max(dot(sssN, sssView), 0.0);
       float wrapRim = (wr * wr) * max(0.0, dot(sssN, sssL) * 0.5 + 0.5);
-      reflectedLight.directDiffuse += diffuseColor.rgb * uSssColor * (backLight * 0.9 + wrapRim * 0.35) * uSssStrength;
+      reflectedLight.directDiffuse += diffuseColor.rgb * uSssColor * (backLight * 0.45 + wrapRim * 0.2) * uSssStrength;
       `,
     );
   };
@@ -575,7 +575,7 @@ export function createCoinAuraParticles(
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   // Calibrated slightly above 1.0 so UnrealBloom catches golden sparkles crisply!
-  const c = new THREE.Color(accentHex).lerp(new THREE.Color(0xffe99a), 0.65).multiplyScalar(1.38);
+  const c = new THREE.Color(accentHex).lerp(new THREE.Color(0xffe28a), 0.55).multiplyScalar(0.95);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -655,9 +655,9 @@ export function createSunbeamShafts(
         float edge = ed * ed;
         float vertical = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.12, vUv.y);
         float pulse = 0.72 + 0.28 * sin(uTime * 0.7 + vUv.x * 6.283);
-        float alpha = edge * vertical * pulse * 0.085;
+        float alpha = edge * vertical * pulse * 0.032;
         if (alpha < 0.004) discard;
-        gl_FragColor = vec4(1.0, 0.90, 0.58, alpha);
+        gl_FragColor = vec4(0.96, 0.86, 0.56, alpha);
       }
     `,
   });
@@ -739,7 +739,7 @@ export function createAmbientGpuParticles(
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(aSize * (18.0 / max(2.0, -mv.z)), 2.0, 26.0);
-          vAlpha = 0.34 + 0.34 * sin(uTime * 1.8 + aPhase * 3.0);
+          vAlpha = 0.2 + 0.2 * sin(uTime * 1.8 + aPhase * 3.0);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -748,7 +748,7 @@ export function createAmbientGpuParticles(
         void main() {
           float a = texture2D(uMap, gl_PointCoord).a;
           if (a < 0.03) discard;
-          gl_FragColor = vec4(1.08, 0.94, 0.56, a * vAlpha);
+          gl_FragColor = vec4(0.85, 0.76, 0.48, a * vAlpha);
         }
       `,
     });

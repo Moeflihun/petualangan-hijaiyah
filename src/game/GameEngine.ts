@@ -333,7 +333,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.9;
     this.renderer.setPixelRatio(this.getTargetDpr());
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.graphicsQuality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -376,18 +376,19 @@ export class GameEngine {
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.32;
     pmrem.dispose();
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
     this.camera = new THREE.PerspectiveCamera(56, w / Math.max(1, h), 0.3, 300);
 
-    // Cool sunlit sky / warm mossy earth fill
-    const hemi = new THREE.HemisphereLight(0xcfefff, 0x5c9142, 0.92);
+    // Cool sunlit sky / warm mossy earth fill (balanced to avoid daytime glare)
+    const hemi = new THREE.HemisphereLight(0xbde6fa, 0x4d7a36, 0.62);
     this.scene.add(hemi);
 
     // Warm golden directional sunlight aligned with sky shader uSunDir
-    const sun = new THREE.DirectionalLight(0xfff0c8, 1.85);
+    const sun = new THREE.DirectionalLight(0xffe9b8, 1.22);
     sun.position.copy(this.shaderUniforms.uSunDir.value).multiplyScalar(68);
     sun.castShadow = !this.isSoftwareGl && this.graphicsQuality !== 'low';
     sun.shadow.mapSize.set(1024, 1024);
@@ -431,15 +432,15 @@ export class GameEngine {
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-        0.28,
-        0.42,
-        0.90,
+        this.graphicsQuality === 'high' ? 0.14 : 0.08,
+        0.32,
+        1.35,
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
 
-    const rim = new THREE.DirectionalLight(0xaee4ff, 0.56);
+    const rim = new THREE.DirectionalLight(0x9dd8f5, 0.3);
     rim.position.set(-28, 18, -32);
     this.scene.add(rim);
 
@@ -575,7 +576,7 @@ export class GameEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.strength = isHigh ? 0.28 : 0.20;
+      this.bloomPass.strength = isHigh ? 0.14 : 0.08;
       this.bloomPass.resolution.set(
         Math.max(1, Math.floor(w * 0.5)),
         Math.max(1, Math.floor(h * 0.5)),
@@ -884,11 +885,11 @@ export class GameEngine {
     // Sync atmospheric scattering zenith/horizon & aerial perspective fog to each level mood
     const horizonHex = data.levelMeta.skyBottom;
     const zenithHex = data.levelMeta.skyTop;
-    this.shaderUniforms.uSkyZenith.value.set(zenithHex).multiplyScalar(0.84);
-    this.shaderUniforms.uSkyHorizon.value.set(horizonHex);
-    this.shaderUniforms.uFogColor.value.set(horizonHex);
-    this.scene.background = new THREE.Color(horizonHex);
-    this.scene.fog = new THREE.Fog(horizonHex, 68, 220);
+    this.shaderUniforms.uSkyZenith.value.set(zenithHex).multiplyScalar(0.72);
+    this.shaderUniforms.uSkyHorizon.value.set(horizonHex).multiplyScalar(0.78);
+    this.shaderUniforms.uFogColor.value.set(horizonHex).multiplyScalar(0.78);
+    this.scene.background = new THREE.Color(horizonHex).multiplyScalar(0.78);
+    this.scene.fog = new THREE.Fog(new THREE.Color(horizonHex).multiplyScalar(0.8), 72, 225);
 
     if (!this.world) {
       this.world = buildIslandWorld(

@@ -1336,9 +1336,9 @@ export function createMakhrojGateRig(
   const accentMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(def.accentHex),
     emissive: new THREE.Color(def.accentHex),
-    emissiveIntensity: 0.9,
-    roughness: 0.32,
-    metalness: 0.35,
+    emissiveIntensity: 0.42,
+    roughness: 0.36,
+    metalness: 0.3,
   });
 
   [-2.05, 2.05].forEach((side) => {
@@ -1372,12 +1372,11 @@ export function createMakhrojGateRig(
   group.add(signBack);
 
   const portalMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(def.accentHex).multiplyScalar(1.35),
+    color: new THREE.Color(def.accentHex),
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.3,
     side: THREE.DoubleSide,
     depthWrite: false,
-    toneMapped: false,
   });
   const portal = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 3.85), portalMat);
   portal.position.set(0, 1.95, 0);
@@ -1408,35 +1407,34 @@ export function createLetterCoin(
 
   // Polished metallic gold reflecting IBL + subtle emissive gold glint for crisp selective bloom!
   const rimMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(isDecoy ? '#f5b93a' : '#ffcf48'),
+    color: new THREE.Color(isDecoy ? '#e6a82d' : '#f2be35'),
     map: pbr?.goldMetal.map ?? null,
     normalMap: pbr?.goldMetal.normalMap ?? null,
     roughnessMap: pbr?.goldMetal.roughnessMap ?? null,
-    emissive: new THREE.Color('#ffbd2e'),
-    emissiveIntensity: 0.45,
-    roughness: 0.16,
-    metalness: 0.92,
+    emissive: new THREE.Color('#d99a1e'),
+    emissiveIntensity: 0.18,
+    roughness: 0.24,
+    metalness: 0.85,
   });
   const collarMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(isDecoy ? '#f59e0b' : letter.base.accentHex),
-    emissive: new THREE.Color(isDecoy ? '#f59e0b' : letter.base.accentHex),
-    emissiveIntensity: 1.25,
-    roughness: 0.2,
-    metalness: 0.45,
-    toneMapped: false,
+    color: new THREE.Color(isDecoy ? '#e5920a' : letter.base.accentHex),
+    emissive: new THREE.Color(isDecoy ? '#d97706' : letter.base.accentHex),
+    emissiveIntensity: 0.52,
+    roughness: 0.28,
+    metalness: 0.35,
   });
 
   const faceTex = createLetterFaceTexture(letter, maxAnisotropy, isDecoy);
   const faceBump = createLetterBumpTexture(letter);
-  // Keep face luminance calibrated so dark Arabic ink stays razor-sharp with gentle warm parchment glow!
+  // Keep face luminance balanced so dark Arabic ink stays razor-sharp without glare
   const faceMat = new THREE.MeshStandardMaterial({
     map: faceTex,
     bumpMap: faceBump,
     bumpScale: 0.045,
-    roughness: 0.26,
-    metalness: 0.12,
-    emissive: new THREE.Color('#ffebaa'),
-    emissiveIntensity: 0.26,
+    roughness: 0.42,
+    metalness: 0.06,
+    emissive: new THREE.Color('#ffe499'),
+    emissiveIntensity: 0.08,
   });
 
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.16, 0.3, 32), rimMat);
@@ -1464,12 +1462,11 @@ export function createLetterCoin(
   coin.add(backFace);
 
   const haloMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isDecoy ? '#f59e0b' : letter.base.accentHex).multiplyScalar(1.25),
+    color: new THREE.Color(isDecoy ? '#e5920a' : letter.base.accentHex),
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.26,
     side: THREE.DoubleSide,
     depthWrite: false,
-    toneMapped: false,
   });
   const haloRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.38, 28), haloMat);
   haloRing.rotation.x = -Math.PI / 2;
@@ -1530,12 +1527,11 @@ export function createSafeZoneRig(
   const starRing = new THREE.Mesh(
     new THREE.RingGeometry(def.radius - 0.26, def.radius + 0.08, 36),
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x34d399).multiplyScalar(1.35),
+      color: new THREE.Color(0x28b885),
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       depthWrite: false,
-      toneMapped: false,
     }),
   );
   starRing.rotation.x = -Math.PI / 2;
@@ -1554,16 +1550,16 @@ export function createSafeZoneRig(
     map: pbr?.foliage.map ?? null,
     normalMap: pbr?.foliage.normalMap ?? null,
     emissive: new THREE.Color(0x10b981),
-    emissiveIntensity: 0.36,
-    roughness: 0.56,
+    emissiveIntensity: 0.14,
+    roughness: 0.62,
   });
   const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xfcd34d,
+    color: 0xebbc3e,
     map: pbr?.goldMetal.map ?? null,
-    emissive: new THREE.Color(0xffbd2e),
-    emissiveIntensity: 0.9,
-    metalness: 0.85,
-    roughness: 0.2,
+    emissive: new THREE.Color(0xd99a1e),
+    emissiveIntensity: 0.35,
+    metalness: 0.8,
+    roughness: 0.28,
   });
 
   [-1.9, 1.9].forEach((side) => {
@@ -2115,14 +2111,13 @@ export function buildIslandWorld(
     });
     cg.add(archGroup);
 
-    // HDR Selective Bloom Crystals glowing softly inside cool cave mist!
+    // Softly glowing crystals inside cool cave mist
     const crystalMat = new THREE.MeshStandardMaterial({
       color: cave.crystalHex,
       emissive: cave.crystalHex,
-      emissiveIntensity: 1.65,
-      roughness: 0.14,
-      metalness: 0.1,
-      toneMapped: false,
+      emissiveIntensity: 0.78,
+      roughness: 0.2,
+      metalness: 0.08,
     });
     for (let k = 0; k < 6; k++) {
       const ca = cave.entranceAngle + Math.PI + (k - 2.5) * 0.58;

@@ -150,9 +150,9 @@ export default function App() {
         <div
           className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
           style={{
-            opacity: Math.min(0.65, (hud.motionBlur - 0.08) * 0.78),
+            opacity: Math.min(0.35, (hud.motionBlur - 0.08) * 0.45),
             background:
-              'radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 56%, rgba(255,252,240,0.14) 86%, rgba(255,248,214,0.28) 100%)',
+              'radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 62%, rgba(255,252,240,0.08) 88%, rgba(255,248,214,0.16) 100%)',
           }}
           aria-hidden="true"
         >
