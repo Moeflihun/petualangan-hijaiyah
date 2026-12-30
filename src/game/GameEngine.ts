@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SoundEngine } from './audio';
 import { buildStageQuiz, QuizQuestion, StageLetterInfo } from './hijaiyahData';
 import {
+  BRIDGE_ZS,
   BUSH_SPOTS,
+  CAVE_DEFS,
   CAVE_WALL_COLLIDERS,
   DynamicStageData,
   generateStageData,
@@ -20,6 +26,7 @@ import {
   loadProgress,
   PLATFORM_DEFS,
   PLAYABLE_RADIUS,
+  riverCenterX,
   SavedProgress,
   saveProgress,
   TWIG_PATCHES,
@@ -43,8 +50,38 @@ import {
   TwigPatchRig,
   WorldHandles,
 } from './models';
+import { createPbrLibrary, PbrLibrary } from './pbrTextures';
+import {
+  createAmbientGpuParticles,
+  createSkyDomeMesh,
+  createVolumetricCloudDome,
+  createWorldShaderUniforms,
+  GpuParticlesHandle,
+  WorldShaderUniforms,
+} from './shaders';
 
 export type GameMode = 'title' | 'playing' | 'quiz' | 'stageClear' | 'levelClear';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+const GFX_STORAGE_KEY = 'hijaiyah_dino_gfx_v1';
+
+function loadGraphicsQuality(): GraphicsQuality {
+  try {
+    const raw = window.localStorage.getItem(GFX_STORAGE_KEY);
+    if (raw === 'low' || raw === 'medium' || raw === 'high') return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'medium';
+}
+
+function saveGraphicsQuality(q: GraphicsQuality): void {
+  try {
+    window.localStorage.setItem(GFX_STORAGE_KEY, q);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface HudSnapshot {
   mode: GameMode;
@@ -67,6 +104,8 @@ export interface HudSnapshot {
   muted: boolean;
   toast: { id: number; text: string; tone: 'good' | 'hint' | 'safe' | 'warn' } | null;
   wrongHintPulse: number;
+  motionBlur: number;
+  graphicsQuality: GraphicsQuality;
 }
 
 interface DinoEntity {
@@ -179,7 +218,27 @@ export class GameEngine {
   private alertQuestionTex: THREE.CanvasTexture;
   private alertHappyTex: THREE.CanvasTexture;
 
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private composerRT: THREE.WebGLRenderTarget | null = null;
+  private reflectionRT: THREE.WebGLRenderTarget | null = null;
+  private reflectionCam: THREE.PerspectiveCamera | null = null;
+  private reflectionMatrix = new THREE.Matrix4();
+  private biasMatrix = new THREE.Matrix4().set(
+    0.5, 0.0, 0.0, 0.5,
+    0.0, 0.5, 0.0, 0.5,
+    0.0, 0.0, 0.5, 0.5,
+    0.0, 0.0, 0.0, 1.0,
+  );
+
+  private sunLight: THREE.DirectionalLight;
+  private graphicsQuality: GraphicsQuality;
   private world: WorldHandles | null = null;
+  private pbr: PbrLibrary;
+  private shaderUniforms: WorldShaderUniforms;
+  private skyDome: THREE.Mesh;
+  private cloudDome: THREE.Mesh;
+  private gpuParticles: GpuParticlesHandle;
   private stageGroup = new THREE.Group();
   private playerRig: PlayerRig;
   private guideArrow: THREE.Group;
@@ -191,6 +250,15 @@ export class GameEngine {
   private bushRigs: BushRig[] = [];
   private twigRigs: TwigPatchRig[] = [];
   private particles: Particle[] = [];
+  private dustSprites: Array<{
+    sprite: THREE.Sprite;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+    active: boolean;
+  }> = [];
 
   // Progress & dynamic stage state
   private progress: SavedProgress;
@@ -224,10 +292,15 @@ export class GameEngine {
   private twigCooldown = 0;
   private shakeTimer = 0;
 
-  // Camera
+  // Camera & velocity motion blur state
   private camYaw = 0;
+  private prevCamYaw = 0;
   private titleOrbitAngle = 0.4;
   private cameraInitialized = false;
+  private motionIntensity = 0;
+  private titleZoomBoost = 0;
+  private isSprintingNow = false;
+  private wasOnGround = true;
 
   // Input state
   private keys = new Set<string>();
@@ -250,6 +323,7 @@ export class GameEngine {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.graphicsQuality = loadGraphicsQuality();
     this.progress = loadProgress();
     this.currentStageData = generateStageData(this.progress.lastLevelId, this.progress.lastStageIndex);
 
@@ -259,9 +333,9 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.setPixelRatio(this.getTargetDpr());
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.graphicsQuality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(
       container.clientWidth || window.innerWidth,
@@ -269,9 +343,36 @@ export class GameEngine {
     );
     container.appendChild(this.renderer.domElement);
 
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.shaderUniforms = createWorldShaderUniforms();
+    this.pbr = createPbrLibrary(maxAniso);
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7ed6fc');
-    this.scene.fog = new THREE.Fog('#c8eeff', 58, 185);
+    this.scene.fog = new THREE.Fog('#cfefff', 68, 220);
+
+    // Rayleigh & Mie Atmospheric Scattering Sky Dome + Volumetric Cloud Layer
+    this.skyDome = createSkyDomeMesh(this.shaderUniforms);
+    this.scene.add(this.skyDome);
+    this.cloudDome = createVolumetricCloudDome(this.shaderUniforms);
+    this.scene.add(this.cloudDome);
+
+    // GPU Ambient Particle Systems (golden pollen, river/bridge splashes, cave mist!)
+    const caveParticleSpecs = CAVE_DEFS.map((c) => ({
+      x: c.x,
+      y: groundHeightAt(c.x, c.z),
+      z: c.z,
+      entranceAngle: c.entranceAngle,
+      crystalHex: c.crystalHex,
+    }));
+    const bridgeParticleSpecs = BRIDGE_ZS.map((bz) => ({ x: riverCenterX(bz), z: bz }));
+    this.gpuParticles = createAmbientGpuParticles(
+      this.shaderUniforms,
+      this.pbr.softParticle,
+      caveParticleSpecs,
+      bridgeParticleSpecs,
+    );
+    this.scene.add(this.gpuParticles.group);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -279,28 +380,67 @@ export class GameEngine {
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(56, w / Math.max(1, h), 0.3, 280);
+    this.camera = new THREE.PerspectiveCamera(56, w / Math.max(1, h), 0.3, 300);
 
-    const hemi = new THREE.HemisphereLight(0xdff6ff, 0x5f9d45, 0.94);
+    // Cool sunlit sky / warm mossy earth fill
+    const hemi = new THREE.HemisphereLight(0xcfefff, 0x5c9142, 0.92);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 1.45);
-    sun.position.set(32, 48, 28);
-    sun.castShadow = !this.isSoftwareGl;
+    // Warm golden directional sunlight aligned with sky shader uSunDir
+    const sun = new THREE.DirectionalLight(0xfff0c8, 1.85);
+    sun.position.copy(this.shaderUniforms.uSunDir.value).multiplyScalar(68);
+    sun.castShadow = !this.isSoftwareGl && this.graphicsQuality !== 'low';
     sun.shadow.mapSize.set(1024, 1024);
-    const d = 48;
+    const d = 46;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
-    sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 130;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.camera.near = 6;
+    sun.shadow.camera.far = 155;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.04;
+    sun.shadow.radius = this.graphicsQuality === 'high' ? 2.6 : 2.0;
     this.scene.add(sun);
+    this.sunLight = sun;
 
-    const rim = new THREE.DirectionalLight(0xbae6fd, 0.48);
-    rim.position.set(-20, 14, -22);
+    // Compact planar reflection target & half-res selective HDR bloom composer (skipped on software GL)
+    if (!this.isSoftwareGl) {
+      const rw = Math.min(512, Math.max(128, Math.floor(w * 0.35)));
+      const rh = Math.min(288, Math.max(128, Math.floor(h * 0.35)));
+      this.reflectionRT = new THREE.WebGLRenderTarget(rw, rh, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
+      this.reflectionCam = new THREE.PerspectiveCamera(this.camera.fov, this.camera.aspect, this.camera.near, this.camera.far);
+
+      const dpr = this.renderer.getPixelRatio();
+      const cw = Math.max(1, Math.floor(w * dpr));
+      const ch = Math.max(1, Math.floor(h * dpr));
+      this.composerRT = new THREE.WebGLRenderTarget(cw, ch, {
+        type: THREE.HalfFloatType,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        samples: 0,
+      });
+      this.composer = new EffectComposer(this.renderer, this.composerRT);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+        0.28,
+        0.42,
+        0.90,
+      );
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
+
+    const rim = new THREE.DirectionalLight(0xaee4ff, 0.56);
+    rim.position.set(-28, 18, -32);
     this.scene.add(rim);
 
     this.shadowTex = createContactShadowTexture();
@@ -312,18 +452,41 @@ export class GameEngine {
     this.scene.add(this.stageGroup);
 
     BUSH_SPOTS.forEach((b) => {
-      const rig = createBushRig(b);
+      const rig = createBushRig(b, this.pbr, this.shaderUniforms);
       this.scene.add(rig.group);
       this.bushRigs.push(rig);
     });
     TWIG_PATCHES.forEach((t) => {
-      const rig = createTwigPatchRig(t);
+      const rig = createTwigPatchRig(t, this.pbr);
       this.scene.add(rig.group);
       this.twigRigs.push(rig);
     });
 
-    this.playerRig = createPlayerRig(this.shadowTex);
+    this.playerRig = createPlayerRig(this.shadowTex, this.pbr);
     this.scene.add(this.playerRig.group);
+
+    // Pooled soft radial dust puff sprites for footsteps, jumps & landings
+    for (let i = 0; i < 16; i++) {
+      const smat = new THREE.SpriteMaterial({
+        map: this.pbr.softParticle,
+        color: 0xf4ead2,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(smat);
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.dustSprites.push({
+        sprite,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.5,
+        active: false,
+      });
+    }
 
     this.guideArrow = new THREE.Group();
     this.guideMat = new THREE.MeshStandardMaterial({
@@ -344,7 +507,7 @@ export class GameEngine {
 
     const pGeo = new THREE.OctahedronGeometry(0.22, 0);
     const pColors = [0xfacc15, 0x34d399, 0x38bdf8, 0xf472b6, 0xfb923c, 0xa78bfa];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 36; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: pColors[i % pColors.length] });
       const mesh = new THREE.Mesh(pGeo, mat);
       mesh.visible = false;
@@ -367,10 +530,75 @@ export class GameEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
+    this.applyGraphicsQuality();
     this.bindEvents();
     this.lastTime = performance.now();
     this.emitHud(true);
     this.scheduleNextFrame();
+  }
+
+  private getTargetDpr(): number {
+    if (this.isSoftwareGl) return 1;
+    const raw = window.devicePixelRatio || 1;
+    if (this.graphicsQuality === 'low') return 1;
+    if (this.graphicsQuality === 'medium') return Math.min(raw, 1.25);
+    return Math.min(raw, 1.5);
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    if (this.graphicsQuality === quality) return;
+    this.graphicsQuality = quality;
+    saveGraphicsQuality(quality);
+    this.applyGraphicsQuality();
+    this.emitHud(true);
+  }
+
+  private applyGraphicsQuality(): void {
+    const q = this.graphicsQuality;
+    const isLow = q === 'low';
+    const isHigh = q === 'high';
+
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const dpr = this.getTargetDpr();
+
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h);
+    const enableShadows = !this.isSoftwareGl && !isLow;
+    this.renderer.shadowMap.enabled = enableShadows;
+    this.sunLight.castShadow = enableShadows;
+    this.sunLight.shadow.radius = isHigh ? 2.6 : 2.0;
+    this.renderer.shadowMap.needsUpdate = enableShadows;
+
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.strength = isHigh ? 0.28 : 0.20;
+      this.bloomPass.resolution.set(
+        Math.max(1, Math.floor(w * 0.5)),
+        Math.max(1, Math.floor(h * 0.5)),
+      );
+    }
+    if (this.reflectionRT) {
+      this.reflectionRT.setSize(
+        Math.min(512, Math.max(128, Math.floor(w * 0.35))),
+        Math.min(288, Math.max(128, Math.floor(h * 0.35))),
+      );
+    }
+
+    this.cloudDome.visible = !isLow;
+    this.gpuParticles.group.visible = !isLow;
+    if (this.world) {
+      this.world.sunbeamsGroup.visible = !isLow;
+      if (this.world.grassTufts) {
+        this.world.grassTufts.visible = !isLow;
+      }
+      if (!isHigh) {
+        this.world.waterMat.uniforms.uHasReflection.value = 0;
+      }
+    }
   }
 
   private bindEvents(): void {
@@ -387,9 +615,27 @@ export class GameEngine {
   private handleResize = (): void => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    const dpr = this.getTargetDpr();
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(
+        Math.max(1, Math.floor(w * 0.5)),
+        Math.max(1, Math.floor(h * 0.5)),
+      );
+    }
+    if (this.reflectionRT) {
+      this.reflectionRT.setSize(
+        Math.min(512, Math.max(128, Math.floor(w * 0.35))),
+        Math.min(288, Math.max(128, Math.floor(h * 0.35))),
+      );
+    }
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -622,7 +868,11 @@ export class GameEngine {
     const data = generateStageData(levelId, stageIndex);
     this.currentStageData = data;
     this.quizQuestions = buildStageQuiz(levelId, stageIndex);
+    const wasTitle = this.mode === 'title';
     this.mode = nextMode;
+    if (wasTitle && nextMode === 'playing') {
+      this.titleZoomBoost = 0.85;
+    }
     this.isChased = false;
     this.tickleTimer = 0;
     this.boostEnergy = 1.0;
@@ -631,12 +881,24 @@ export class GameEngine {
     this.toast = null;
     this.toastTimer = 0;
 
-    this.scene.background = new THREE.Color(data.levelMeta.skyBottom);
-    this.scene.fog = new THREE.Fog(data.levelMeta.skyBottom, 60, 185);
+    // Sync atmospheric scattering zenith/horizon & aerial perspective fog to each level mood
+    const horizonHex = data.levelMeta.skyBottom;
+    const zenithHex = data.levelMeta.skyTop;
+    this.shaderUniforms.uSkyZenith.value.set(zenithHex).multiplyScalar(0.84);
+    this.shaderUniforms.uSkyHorizon.value.set(horizonHex);
+    this.shaderUniforms.uFogColor.value.set(horizonHex);
+    this.scene.background = new THREE.Color(horizonHex);
+    this.scene.fog = new THREE.Fog(horizonHex, 68, 220);
 
     if (!this.world) {
-      this.world = buildIslandWorld(data.levelMeta.grassHex);
+      this.world = buildIslandWorld(
+        data.levelMeta.grassHex,
+        this.pbr,
+        this.shaderUniforms,
+        this.shadowTex,
+      );
       this.scene.add(this.world.worldGroup);
+      this.applyGraphicsQuality();
     }
 
     while (this.stageGroup.children.length > 0) {
@@ -647,7 +909,7 @@ export class GameEngine {
     this.safeZoneRigs = [];
 
     data.safeZones.forEach((sz) => {
-      const rig = createSafeZoneRig(sz, this.shieldTex);
+      const rig = createSafeZoneRig(sz, this.shieldTex, this.pbr);
       this.stageGroup.add(rig.group);
       this.safeZoneRigs.push(rig);
     });
@@ -661,6 +923,8 @@ export class GameEngine {
       maxAniso,
       false,
       data.targetPlatformTopY,
+      this.pbr,
+      this.shaderUniforms,
     );
     this.stageGroup.add(targetRig.group);
     this.coins.push({
@@ -681,6 +945,8 @@ export class GameEngine {
         maxAniso,
         true,
         dec.platformTopY,
+        this.pbr,
+        this.shaderUniforms,
       );
       this.stageGroup.add(rig.group);
       this.coins.push({
@@ -694,7 +960,7 @@ export class GameEngine {
       });
     });
 
-    // Dinosaurs scaled by stage (1–10: 1, 11–20: 2, 21–29: 2–3!)
+    // Dinosaurs scaled by stage (2–6 escalating dinos!)
     data.dinos.forEach((dDef) => {
       const rig = createDinoRig(
         dDef.species,
@@ -702,6 +968,8 @@ export class GameEngine {
         dDef.visionHalfAngle,
         this.shadowTex,
         this.alertExclaimTex,
+        this.pbr,
+        this.shaderUniforms,
       );
       const start = dDef.waypoints[0];
       rig.group.position.set(start.x, groundHeightAt(start.x, start.z), start.z);
@@ -764,6 +1032,27 @@ export class GameEngine {
     }
   }
 
+  private spawnDustPuff(x: number, y: number, z: number, count = 2, spread = 1.4): void {
+    let spawned = 0;
+    for (let i = 0; i < this.dustSprites.length && spawned < count; i++) {
+      const d = this.dustSprites[i];
+      if (d.active) continue;
+      d.active = true;
+      d.maxLife = 0.36 + Math.random() * 0.24;
+      d.life = d.maxLife;
+      d.sprite.position.set(x + (Math.random() - 0.5) * 0.4, y, z + (Math.random() - 0.5) * 0.4);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.4 + Math.random() * 0.9) * spread;
+      d.vx = Math.cos(ang) * spd;
+      d.vy = 0.8 + Math.random() * 0.9;
+      d.vz = Math.sin(ang) * spd;
+      d.sprite.scale.setScalar(0.55);
+      (d.sprite.material as THREE.SpriteMaterial).opacity = 0.52;
+      d.sprite.visible = true;
+      spawned++;
+    }
+  }
+
   private emitHud(force = false): void {
     const now = performance.now();
     if (!force && now - this.lastHudEmit < 90) return;
@@ -794,6 +1083,13 @@ export class GameEngine {
       muted: this.sound.isMuted(),
       toast: this.toast,
       wrongHintPulse: this.wrongHintPulse,
+      motionBlur:
+        this.graphicsQuality === 'low'
+          ? 0
+          : this.graphicsQuality === 'medium'
+            ? this.motionIntensity * 0.6
+            : this.motionIntensity,
+      graphicsQuality: this.graphicsQuality,
     });
   }
 
@@ -989,6 +1285,7 @@ export class GameEngine {
       this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.28);
     }
 
+    this.isSprintingNow = wantsBoost;
     const moveSpeed = wantsBoost ? 7.85 : this.isSneaking ? 2.65 : 4.85;
     this.playerRig.body.scale.y = THREE.MathUtils.damp(this.playerRig.body.scale.y, this.isSneaking ? 0.68 : 1.0, 12, dt);
     this.playerRig.body.scale.x = THREE.MathUtils.damp(this.playerRig.body.scale.x, this.isSneaking ? 1.12 : 1.0, 12, dt);
@@ -1038,7 +1335,7 @@ export class GameEngine {
       if (this.stepSoundCooldown <= 0 && this.py <= curFloor + 0.14) {
         this.sound.playFootstep(wantsBoost, this.isSneaking);
         this.stepSoundCooldown = wantsBoost ? 0.19 : this.isSneaking ? 0.42 : 0.29;
-        if (wantsBoost) this.spawnBurst(this.px, this.py + 0.18, this.pz, 1, 0xfef3c7);
+        if (wantsBoost) this.spawnDustPuff(this.px, this.py + 0.16, this.pz, 2, 1.3);
       }
     } else {
       this.playerRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.playerRig.leftLeg.rotation.x, 0, 10, dt);
@@ -1081,14 +1378,19 @@ export class GameEngine {
         this.jumpBuffered = 0;
         this.coyoteTimer = 0;
         this.sound.playJump();
+        this.spawnDustPuff(this.px, this.py + 0.15, this.pz, 4, 1.8);
       }
     }
     this.pvy -= 18.5 * dt;
     this.py += this.pvy * dt;
     if (this.py < supportY) {
+      if (!this.wasOnGround && this.pvy < -3.5) {
+        this.spawnDustPuff(this.px, supportY + 0.14, this.pz, 4, 2.0);
+      }
       this.py = supportY;
       this.pvy = 0;
     }
+    this.wasOnGround = this.py <= supportY + 0.12;
 
     this.playerRig.group.position.set(this.px, this.py, this.pz);
     this.playerRig.group.rotation.y = this.pyaw;
@@ -1467,16 +1769,57 @@ export class GameEngine {
       p.mesh.rotation.y += p.rotSpeed * dt;
       p.mesh.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
     }
+
+    for (let i = 0; i < this.dustSprites.length; i++) {
+      const d = this.dustSprites[i];
+      if (!d.active) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.active = false;
+        d.sprite.visible = false;
+        continue;
+      }
+      const prog = 1 - d.life / d.maxLife;
+      d.sprite.position.x += d.vx * dt;
+      d.sprite.position.y += d.vy * dt;
+      d.sprite.position.z += d.vz * dt;
+      d.vy *= 0.94;
+      d.sprite.scale.setScalar(0.55 + prog * 1.15);
+      (d.sprite.material as THREE.SpriteMaterial).opacity = (1 - prog) * 0.48;
+    }
   }
 
   private updateWorldAndCamera(dt: number): void {
+    // Drive shader time for water displacement waves, sky cirrus, volumetric clouds, wind & GPU particles
+    this.shaderUniforms.uTime.value = this.elapsed;
+
     if (this.world) {
       for (let i = 0; i < this.world.clouds.length; i++) {
         const c = this.world.clouds[i];
         c.position.x += (0.55 + (i % 3) * 0.22) * dt;
         if (c.position.x > 94) c.position.x = -94;
+        // Softly face camera so mid-sky volumetric cloud puffs stay lush from every orbit angle
+        c.quaternion.copy(this.camera.quaternion);
       }
-      this.world.waterMesh.position.y = -0.22 + Math.sin(this.elapsed * 1.4) * 0.04;
+    }
+
+    // Decay title→play transition surge and calculate subtle velocity-based edge motion blur + FOV kick
+    if (this.titleZoomBoost > 0) {
+      this.titleZoomBoost = Math.max(0, this.titleZoomBoost - dt * 1.35);
+    }
+    const camTurnRate = Math.abs(normalizeAngle(this.camYaw - this.prevCamYaw)) / Math.max(0.001, dt);
+    this.prevCamYaw = this.camYaw;
+
+    const airMotion = this.mode === 'playing' ? Math.min(0.45, Math.abs(this.pvy) * 0.05) : 0;
+    const sprintMotion = this.mode === 'playing' && this.isSprintingNow ? 0.58 : 0;
+    const turnMotion = this.mode === 'playing' ? Math.min(0.48, Math.max(0, camTurnRate - 0.6) * 0.28) : 0;
+    const targetBlur = Math.min(1, sprintMotion + airMotion + turnMotion + this.titleZoomBoost * 0.65);
+    this.motionIntensity = THREE.MathUtils.damp(this.motionIntensity, targetBlur, 7.5, dt);
+
+    const targetFov = 56 + this.motionIntensity * 7.2;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+      this.camera.updateProjectionMatrix();
     }
 
     if (this.mode === 'title') {
@@ -1557,9 +1900,66 @@ export class GameEngine {
     this.updateWorldAndCamera(dt);
 
     this.emitHud(false);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.scheduleNextFrame();
   };
+
+  private renderFrame(): void {
+    const waterY = -0.2;
+    const useReflection = this.graphicsQuality === 'high';
+    if (
+      useReflection &&
+      !this.isSoftwareGl &&
+      this.world &&
+      this.reflectionRT &&
+      this.reflectionCam &&
+      this.camera.position.y > waterY + 0.05
+    ) {
+      const reflCam = this.reflectionCam;
+      reflCam.fov = this.camera.fov;
+      reflCam.aspect = this.camera.aspect;
+      reflCam.near = this.camera.near;
+      reflCam.far = this.camera.far;
+      reflCam.position.set(
+        this.camera.position.x,
+        2 * waterY - this.camera.position.y,
+        this.camera.position.z,
+      );
+      reflCam.up.set(0, 1, 0);
+      reflCam.lookAt(
+        _curLookAt.x,
+        2 * waterY - _curLookAt.y,
+        _curLookAt.z,
+      );
+      reflCam.updateProjectionMatrix();
+      reflCam.updateMatrixWorld();
+
+      this.reflectionMatrix
+        .copy(this.biasMatrix)
+        .multiply(reflCam.projectionMatrix)
+        .multiply(reflCam.matrixWorldInverse);
+
+      const prevWaterVis = this.world.waterMesh.visible;
+      this.world.waterMesh.visible = false;
+      this.renderer.setRenderTarget(this.reflectionRT);
+      this.renderer.clear();
+      this.renderer.render(this.scene, reflCam);
+      this.renderer.setRenderTarget(null);
+      this.world.waterMesh.visible = prevWaterVis;
+
+      this.world.waterMat.uniforms.uReflectionTex.value = this.reflectionRT.texture;
+      this.world.waterMat.uniforms.uReflectionMatrix.value.copy(this.reflectionMatrix);
+      this.world.waterMat.uniforms.uHasReflection.value = 1;
+    } else if (this.world) {
+      this.world.waterMat.uniforms.uHasReflection.value = 0;
+    }
+
+    if (this.composer && !this.isSoftwareGl && this.graphicsQuality !== 'low') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
 
   private afterDraw(cb: () => void): void {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -1602,6 +2002,16 @@ export class GameEngine {
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.world?.dispose?.();
+    this.gpuParticles.dispose();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
+    this.cloudDome.geometry.dispose();
+    (this.cloudDome.material as THREE.Material).dispose();
+    this.pbr.dispose();
+    this.reflectionRT?.dispose();
+    this.composer?.dispose();
+    this.composerRT?.dispose();
     this.sound.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

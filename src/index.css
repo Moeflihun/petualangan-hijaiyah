@@ -145,27 +145,33 @@ body,
   }
 }
 
-/* Tactile toy button shading */
+/* Tactile toy button shading with crisp warm specular rim */
 .toy-btn {
   box-shadow:
-    0 5px 0 rgba(0, 0, 0, 0.18),
-    0 8px 18px rgba(0, 0, 0, 0.18),
-    inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    0 5px 0 rgba(12, 36, 42, 0.22),
+    0 12px 24px rgba(12, 36, 42, 0.24),
+    inset 0 2px 0 rgba(255, 255, 255, 0.56),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.08);
   transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease;
+}
+
+.toy-btn:hover {
+  filter: brightness(1.03);
 }
 
 .toy-btn:active {
   transform: translateY(3px) scale(0.97);
   box-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.18),
-    0 4px 10px rgba(0, 0, 0, 0.14),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 2px 0 rgba(12, 36, 42, 0.22),
+    0 4px 10px rgba(12, 36, 42, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.38);
 }
 
 .toy-card {
   box-shadow:
-    0 6px 0 rgba(20, 62, 42, 0.16),
-    0 12px 28px rgba(14, 58, 72, 0.18);
+    0 7px 0 rgba(18, 56, 42, 0.18),
+    0 18px 36px rgba(12, 48, 62, 0.26),
+    inset 0 2px 0 rgba(255, 255, 255, 0.72);
 }
 
 /* Respect mobile notches in landscape */

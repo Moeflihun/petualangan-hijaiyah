@@ -11,6 +11,7 @@ import {
   RotateCcw,
   RotateCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Timer,
@@ -18,13 +19,20 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { GraphicsSettingsModal } from './components/GraphicsSettingsModal';
 import { MakhrojIcon } from './components/MakhrojVisuals';
 import { QuizCardModal } from './components/QuizCardModal';
 import { StageSelectModal } from './components/StageSelectModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
-import { GameEngine, HudSnapshot, LEVEL_METAS } from './game/GameEngine';
+import { GameEngine, GraphicsQuality, HudSnapshot, LEVEL_METAS } from './game/GameEngine';
 import { getStageLetter, MAKHROJ_META } from './game/hijaiyahData';
 import { isLevelUnlocked } from './game/levels';
+
+const GFX_LABEL: Record<GraphicsQuality, string> = {
+  low: 'Rendah',
+  medium: 'Sedang',
+  high: 'Tinggi',
+};
 
 const INITIAL_HUD: HudSnapshot = {
   mode: 'title',
@@ -47,6 +55,8 @@ const INITIAL_HUD: HudSnapshot = {
   muted: false,
   toast: null,
   wrongHintPulse: 0,
+  motionBlur: 0,
+  graphicsQuality: 'medium',
 };
 
 async function enterFullscreenAndLandscape(): Promise<void> {
@@ -84,6 +94,7 @@ export default function App() {
   const [boostPressed, setBoostPressed] = useState(false);
   const [sneakPressed, setSneakPressed] = useState(false);
   const [showStagePicker, setShowStagePicker] = useState(false);
+  const [showGfxMenu, setShowGfxMenu] = useState(false);
   const [pickerLevelId, setPickerLevelId] = useState(1);
 
   useEffect(() => {
@@ -134,6 +145,41 @@ export default function App() {
       {/* Isolated 3D WebGL Canvas Mount */}
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
+      {/* Subtle Kinetic Radial Edge Motion Blur Streaks (keeps center viewport & Arabic letters 100% razor-sharp) */}
+      {hud.mode === 'playing' && hud.motionBlur > 0.08 && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+          style={{
+            opacity: Math.min(0.65, (hud.motionBlur - 0.08) * 0.78),
+            background:
+              'radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 56%, rgba(255,252,240,0.14) 86%, rgba(255,248,214,0.28) 100%)',
+          }}
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 1000 600"
+            preserveAspectRatio="none"
+            className="h-full w-full"
+            style={{ transform: `scale(${1.0 + hud.motionBlur * 0.06})` }}
+          >
+            <g stroke="rgba(255,253,240,0.62)" strokeLinecap="round" fill="none">
+              <line x1="0" y1="70" x2="120" y2="115" strokeWidth="3.2" />
+              <line x1="0" y1="210" x2="95" y2="232" strokeWidth="2.4" />
+              <line x1="0" y1="390" x2="105" y2="365" strokeWidth="2.8" />
+              <line x1="0" y1="530" x2="130" y2="485" strokeWidth="3.4" />
+              <line x1="1000" y1="65" x2="875" y2="112" strokeWidth="3.0" />
+              <line x1="1000" y1="215" x2="900" y2="236" strokeWidth="2.4" />
+              <line x1="1000" y1="395" x2="892" y2="368" strokeWidth="2.8" />
+              <line x1="1000" y1="535" x2="870" y2="488" strokeWidth="3.2" />
+              <line x1="190" y1="0" x2="235" y2="75" strokeWidth="2.2" />
+              <line x1="810" y1="0" x2="765" y2="75" strokeWidth="2.2" />
+              <line x1="210" y1="600" x2="255" y2="528" strokeWidth="2.2" />
+              <line x1="790" y1="600" x2="745" y2="528" strokeWidth="2.2" />
+            </g>
+          </svg>
+        </div>
+      )}
+
       {/* Friendly Portrait Warning Overlay */}
       <div
         className="portrait-warning fixed inset-0 z-50 flex-col items-center justify-center gap-6 px-8 text-center"
@@ -157,34 +203,71 @@ export default function App() {
       {/* ================= TITLE SCREEN ================= */}
       {hud.mode === 'title' && (
         <div className="safe-pad pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-between py-3 sm:py-5">
-          {/* Playful SVG Title Lockup */}
+          {/* Top-right compact Visual Effects button on Title Screen */}
+          <div className="pointer-events-auto absolute right-3 top-3 z-30 sm:right-5 sm:top-5">
+            <button
+              type="button"
+              onClick={() => setShowGfxMenu(true)}
+              aria-label="Atur Efek Visual"
+              className="toy-btn flex cursor-pointer items-center gap-1.5 rounded-full border-[3px] border-white bg-white/95 px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-lg sm:px-4 sm:py-2 sm:text-sm"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-sky-600" />
+              <span>Grafis: {GFX_LABEL[hud.graphicsQuality]}</span>
+            </button>
+          </div>
+
+          {/* Playful SVG Title Lockup with Layered Depth & Gold Specular Sheen */}
           <div className="animate-float-gentle flex flex-col items-center">
             <svg
-              viewBox="0 0 640 162"
-              className="h-auto w-[min(90vw,510px)] drop-shadow-[0_6px_0_rgba(15,62,82,0.28)]"
+              viewBox="0 0 640 164"
+              className="h-auto w-[min(90vw,516px)] drop-shadow-[0_10px_18px_rgba(12,50,68,0.38)]"
               role="img"
               aria-label="Petualangan Hijaiyah di Negeri Dino"
             >
               <defs>
                 <linearGradient id="sunTitle" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#fef08a" />
+                  <stop offset="0%" stopColor="#fff9b0" />
+                  <stop offset="48%" stopColor="#fde047" />
                   <stop offset="100%" stopColor="#f59e0b" />
                 </linearGradient>
-                <linearGradient id="leafSub" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="100%" stopColor="#059669" />
+                <linearGradient id="leafSub" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#34d399" />
+                  <stop offset="55%" stopColor="#10b981" />
+                  <stop offset="100%" stopColor="#047857" />
                 </linearGradient>
               </defs>
               <rect
-                x="90"
+                x="88"
+                y="102"
+                width="464"
+                height="48"
+                rx="24"
+                fill="rgba(4, 62, 46, 0.34)"
+              />
+              <rect
+                x="88"
                 y="98"
-                width="460"
+                width="464"
                 height="48"
                 rx="24"
                 fill="url(#leafSub)"
-                stroke="#ffffff"
+                stroke="#fffef5"
                 strokeWidth="5"
               />
+              <text
+                x="320"
+                y="78"
+                textAnchor="middle"
+                fill="rgba(6, 48, 36, 0.32)"
+                stroke="rgba(6, 48, 36, 0.32)"
+                strokeWidth="12"
+                paintOrder="stroke"
+                fontFamily="Fredoka, system-ui, sans-serif"
+                fontSize="56"
+                fontWeight="700"
+              >
+                Petualangan Hijaiyah
+              </text>
               <text
                 x="320"
                 y="74"
@@ -214,7 +297,7 @@ export default function App() {
                 x="320"
                 y="131"
                 textAnchor="middle"
-                fill="#ffffff"
+                fill="#fffdf5"
                 fontFamily="Fredoka, system-ui, sans-serif"
                 fontSize="23"
                 fontWeight="700"
@@ -237,14 +320,24 @@ export default function App() {
                     type="button"
                     disabled={!unlocked}
                     onClick={() => engineRef.current?.selectLevelOnTitle(lm.id)}
-                    className={`flex min-w-[126px] flex-col items-center rounded-2xl border-[3px] px-3.5 py-2 text-center transition-transform sm:min-w-[152px] ${
+                    className={`flex min-w-[128px] flex-col items-center rounded-2xl border-[3px] px-3.5 py-2 text-center transition-transform sm:min-w-[154px] ${
                       !unlocked
-                        ? 'cursor-not-allowed border-white/60 bg-slate-200/88 text-slate-500'
+                        ? 'cursor-not-allowed border-white/75 text-slate-600 shadow-[0_5px_14px_rgba(15,23,42,0.22)]'
                         : selected
-                          ? 'scale-105 cursor-pointer border-white text-white shadow-lg active:scale-95'
-                          : 'cursor-pointer border-white/85 bg-white/92 text-slate-800 hover:bg-white active:scale-95'
+                          ? 'scale-105 cursor-pointer border-amber-100 text-white shadow-[0_6px_0_rgba(15,48,38,0.25),0_12px_24px_rgba(15,48,38,0.3)] active:scale-95'
+                          : 'cursor-pointer border-white/95 text-slate-800 shadow-[0_4px_0_rgba(15,48,38,0.16),0_10px_20px_rgba(15,48,38,0.22)] hover:-translate-y-0.5 active:scale-95'
                     }`}
-                    style={unlocked && selected ? { backgroundColor: lm.themeColor } : undefined}
+                    style={
+                      !unlocked
+                        ? { backgroundColor: 'rgba(235, 241, 246, 0.92)' }
+                        : selected
+                          ? {
+                              backgroundColor: lm.themeColor,
+                              backgroundImage:
+                                'linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(0,0,0,0.08) 100%)',
+                            }
+                          : { backgroundColor: 'rgba(255, 253, 248, 0.94)' }
+                    }
                   >
                     <div className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide">
                       {!unlocked && <Lock className="h-3.5 w-3.5 shrink-0" />}
@@ -272,8 +365,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleStartClick}
-                className="toy-btn flex cursor-pointer items-center gap-2.5 rounded-full border-4 border-white px-8 py-3 text-xl font-bold tracking-wide text-white sm:px-11 sm:py-3.5 sm:text-2xl"
-                style={{ background: 'linear-gradient(180deg, #fb923c 0%, #ea580c 100%)' }}
+                className="toy-btn flex cursor-pointer items-center gap-2.5 rounded-full border-4 border-amber-50 px-8 py-3 text-xl font-bold tracking-wide text-white sm:px-11 sm:py-3.5 sm:text-2xl"
+                style={{
+                  background: 'linear-gradient(180deg, #ffa94d 0%, #f97316 58%, #dc4a0c 100%)',
+                }}
               >
                 <Play className="h-6 w-6 fill-white sm:h-7 sm:w-7" />
                 {stageNum > 1 ? `LANJUT POS ${stageNum}/29` : 'MULAI MAIN'}
@@ -282,14 +377,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openStagePicker(hud.levelId)}
-                className="toy-btn flex cursor-pointer items-center gap-2 rounded-full border-4 border-white bg-sky-500 px-5 py-3 text-sm font-bold text-white sm:text-base"
+                className="toy-btn flex cursor-pointer items-center gap-2 rounded-full border-4 border-white px-5 py-3 text-sm font-bold text-white sm:text-base"
+                style={{
+                  background: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+                }}
               >
                 <LayoutGrid className="h-5 w-5" />
                 29 Rintangan
               </button>
             </div>
 
-            <p className="rounded-lg bg-slate-900/48 px-3 py-1 text-xs font-medium text-white sm:text-sm">
+            <p
+              className="rounded-xl border border-white/25 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(0,0,0,0.28)] sm:text-sm"
+              style={{ backgroundColor: 'rgba(15, 34, 48, 0.72)' }}
+            >
               Joystick/WASD Jalan · Shift Lari · C Jongkok · Spasi Lompat · Q/E Kamera
             </p>
           </div>
@@ -409,6 +510,14 @@ export default function App() {
                 className="toy-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border-2 border-white bg-white/92 text-sky-700 sm:h-11 sm:w-11"
               >
                 {hud.muted ? <VolumeX className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGfxMenu(true)}
+                aria-label="Atur Efek Visual"
+                className="toy-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border-2 border-white bg-white/92 text-indigo-600 sm:h-11 sm:w-11"
+              >
+                <SlidersHorizontal className="h-5 w-5" />
               </button>
               <button
                 type="button"
@@ -704,6 +813,15 @@ export default function App() {
             engineRef.current?.openStage(pickerLevelId, idx);
           }}
           onClose={() => setShowStagePicker(false)}
+        />
+      )}
+
+      {/* ================= VISUAL EFFECTS SETTINGS MODAL ================= */}
+      {showGfxMenu && (
+        <GraphicsSettingsModal
+          value={hud.graphicsQuality}
+          onSelect={(q) => engineRef.current?.setGraphicsQuality(q)}
+          onClose={() => setShowGfxMenu(false)}
         />
       )}
     </div>
